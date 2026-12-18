@@ -8,7 +8,7 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 st.set_page_config(
-    page_title="AwanGuard — Malaysia Next-Day Heavy Rainfall Monitor",
+    page_title="Malaysia Next-Day Heavy Rainfall Prediction — Explainable ML",
     page_icon="🌧️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -125,8 +125,10 @@ cities = sorted(CITY_COORDS.keys()) if len(data) == 0 else sorted(data["City"].u
 
 h_left, h_right = st.columns([2.2, 1.3])
 with h_left:
-    st.markdown("### 🌧️ AwanGuard — Malaysia Next-Day Heavy Rainfall Monitor")
-    st.caption(f"Explainable ML ({prod['name']} + SHAP) • Target: Heavy Rainfall ≥ 50 mm/day (t + 1)")
+    st.markdown("### 🌧️ An Explainable Machine Learning Approach for Next-Day Heavy Rainfall Prediction in Malaysia Using Antecedent Rainfall Features")
+    st.caption(
+        f"Active Model: {prod['name']} + SHAP • Target: Heavy Rainfall ≥ 50 mm/day (t + 1) • Antecedent Windows: 3, 7 & 14 Days"
+    )
 with h_right:
     mode = st.radio(
         "Mode",
