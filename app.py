@@ -8,7 +8,7 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 st.set_page_config(
-    page_title="MyRainXAI — Malaysia Next-Day Heavy Rainfall Monitor",
+    page_title="AwanGuard — Malaysia Next-Day Heavy Rainfall Monitor",
     page_icon="🌧️",
     layout="wide",
     initial_sidebar_state="collapsed",
