@@ -245,7 +245,7 @@ def build_trend_figure(city_df, selected_day, thr):
 
 
 def build_map(df_cities, selected_city, thr, zoom_center=(4.1, 109.2)):
-    fmap = folium.Map(location=list(zoom_center), zoom_start=5, tiles="CartoDB dark_matter")
+    fmap = folium.Map(location=list(zoom_center), zoom_start=5, tiles="OpenStreetMap")
     for _, cr in df_cities.iterrows():
         lat, lon = CITY_COORDS[cr["City"]]
         cp = float(cr["prob"])
@@ -253,7 +253,7 @@ def build_map(df_cities, selected_city, thr, zoom_center=(4.1, 109.2)):
         folium.CircleMarker(
             location=[lat, lon],
             radius=9 + min(cp * 35, 16),
-            color="#f8fafc" if cr["City"] == selected_city else chex,
+            color="#111827" if cr["City"] == selected_city else chex,
             weight=2.5 if cr["City"] == selected_city else 1.2,
             fill=True,
             fill_color=chex,
