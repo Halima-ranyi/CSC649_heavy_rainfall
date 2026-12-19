@@ -277,6 +277,10 @@ def build_trend_figure(window_df, selected_day, thr):
     return fig
 
 
+def build_map(df_cities, selected_city, thr, zoom_center=(4.1, 109.2)):
+    fmap = folium.Map(location=list(zoom_center), zoom_start=5, tiles="OpenStreetMap")
+    for _, cr in df_cities.iterrows():
+        lat, lon = CITY_COORDS[cr["City"]]
 LABEL_LEFT = {"Shah Alam", "Melaka"}
 
 DARK_MAP_CSS = """
@@ -331,6 +335,10 @@ def build_map(df_cities, selected_city, thr, focus_city=True):
         label, chex = risk_level(cp, thr)
         sel = cr["City"] == selected_city
         folium.CircleMarker(
+            location=[lat, lon],
+            radius=9 + min(cp * 35, 16),
+            color="#111827" if cr["City"] == selected_city else chex,
+            weight=2.5 if cr["City"] == selected_city else 1.2,
             location=list(CITY_COORDS[cr["City"]]),
             radius=(8 if sel else 6) + min(cp * 60, 3),
             color="#f8fafc" if sel else chex,
