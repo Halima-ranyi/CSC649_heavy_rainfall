@@ -9,6 +9,7 @@ import plotly.graph_objects as go
 import shap
 import streamlit as st
 from streamlit_folium import st_folium
+from sklearn.metrics import average_precision_score
 
 st.set_page_config(
     page_title="Malaysia Next-Day Heavy Rainfall Prediction — Explainable ML",
@@ -42,8 +43,25 @@ FEATURE_LABELS = {
 # THEME: DARK SLATE + TEAL / CYAN
 # =====================================================================
 st.markdown(
+
     """
     <style>
+    div[class*="st-key-chip_"] button {
+        background: #1e293b !important;
+        border: 1px solid rgba(148, 163, 184, 0.16) !important;
+        border-radius: 12px !important;
+        padding: 8px 9px !important;
+        color: #cbd5e1 !important;
+    }
+    div[class*="st-key-chip_"] button[kind="primary"] {
+        background: rgba(20, 184, 166, 0.16) !important;
+        border: 1.5px solid #14b8a6 !important;
+        color: #f8fafc !important;
+    }
+    div[class*="st-key-chip_"] button:hover {
+        border-color: #14b8a6 !important;
+    }
+    
     .stApp { background: #0f172a; color: #f1f5f9; }
     .block-container { padding-top: 4.0rem; padding-bottom: 1.2rem; max-width: 1400px; }
     div[data-testid="stVerticalBlockBorderWrapper"] {
@@ -64,11 +82,20 @@ st.markdown(
         color: #fde68a;
         margin-bottom: 10px;
     }
-    .ribbon { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; margin-bottom: 10px; }
+.ribbon {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin-bottom: 10px;
+    }
     .ribbon-chip {
-        flex: 1 1 0; min-width: 118px; box-sizing: border-box; text-align: center;
-        background: #1e293b; border: 1px solid rgba(148, 163, 184, 0.16);
-        border-radius: 12px; padding: 8px 9px;
+        min-width: 0;
+        box-sizing: border-box;
+        text-align: center;
+        background: #1e293b;
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        border-radius: 12px;
+        padding: 8px 9px;
     }
     .ribbon-chip.active { background: rgba(20, 184, 166, 0.16); border: 1.5px solid #14b8a6; }
     .ribbon-city { font-size: 0.76rem; color: #cbd5e1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -76,7 +103,7 @@ st.markdown(
     .pred-card {
         background: #1e293b; border: 1px solid rgba(148, 163, 184, 0.18);
         border-radius: 16px; padding: 16px 18px; margin-bottom: 10px;
-        min-height: 455px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between;
+        min-height: 530px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between;
     }
     .pred-top { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
     .pred-prob { font-size: 3.1rem; font-weight: 800; line-height: 1.05; color: #38bdf8; margin-top: 4px; }
@@ -88,7 +115,7 @@ st.markdown(
     .kpi-label { font-size: 0.70rem; letter-spacing: 0.08em; color: #94a3b8; text-transform: uppercase; font-weight: 600; }
     .ante-card {
         background: #1e293b; border: 1px solid rgba(148, 163, 184, 0.18);
-        border-radius: 14px; padding: 12px 16px; height: 112px; box-sizing: border-box;
+        border-radius: 14px; padding: 14px 16px; height: 134px; box-sizing: border-box;
         display: flex; flex-direction: column; justify-content: space-between; margin-bottom: 10px;
     }
     .ante-val { font-size: 1.55rem; font-weight: 700; color: #f8fafc; line-height: 1.1; }
@@ -369,20 +396,28 @@ def build_map(df_cities, selected_city, thr, focus_city=True):
     return fmap
 
 
+def select_city(city_name):
+    st.session_state["selected_city"] = city_name
+
+
 def render_ribbon(df_cities, selected_city, thr):
-    chips = ""
-    for _, cr in df_cities.sort_values("City").iterrows():
-        cp = float(cr["prob"])
-        _, chex = risk_level(cp, thr)
-        warn = " ⚠️" if cp >= thr else ""
-        cls = "ribbon-chip active" if cr["City"] == selected_city else "ribbon-chip"
-        chips += (
-            f'<div class="{cls}"><div class="ribbon-city">{cr["City"]}{warn}</div>'
-            f'<div class="ribbon-prob" style="color:{chex};">{cp:.1%}</div></div>'
-        )
-    st.markdown(f'<div class="ribbon">{chips}</div>', unsafe_allow_html=True)
-
-
+    rows = df_cities.sort_values("City").to_dict("records")
+    for start in range(0, len(rows), 4):
+        cols = st.columns(4, gap="small")
+        for col, cr in zip(cols, rows[start : start + 4]):
+            c_name = cr["City"]
+            cp = float(cr["prob"])
+            warn = " ⚠️" if cp >= thr else ""
+            is_sel = c_name == selected_city
+            md_color = "red" if cp >= thr else ("orange" if cp >= thr / 2 else "green")
+            col.button(
+                f"{c_name}{warn}\n\n:{md_color}[**{cp:.1%}**]",
+                key=f"chip_{c_name}",
+                type="primary" if is_sel else "secondary",
+                use_container_width=True,
+                on_click=select_city,
+                args=(c_name,),
+            )
 def prediction_card(city, target_date, p, thr, stats):
     label, hexc = risk_level(p, thr)
     items = "".join(
@@ -479,10 +514,17 @@ def compute_test_metrics(y_true, prob, thr):
         auc = None
     if auc is not None and np.isnan(auc):
         auc = None
+    try:
+        pr_auc = float(average_precision_score(y, prob))
+    except ValueError:
+        pr_auc = None
+    if pr_auc is not None and np.isnan(pr_auc):
+        pr_auc = None
     return {
         "precision": precision_score(y, pred, zero_division=0),
         "recall": recall_score(y, pred, zero_division=0),
         "f1": f1_score(y, pred, zero_division=0),
+        "pr_auc": pr_auc,
         "auc": auc,
         "tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp),
         "n": len(y), "pos": int(y.sum()),
@@ -491,8 +533,14 @@ def compute_test_metrics(y_true, prob, thr):
 
 def metrics_html(m):
     auc = "N/A" if m["auc"] is None else f'{m["auc"]:.3f}'
-    items = [("Precision", f'{m["precision"]:.3f}'), ("Recall", f'{m["recall"]:.3f}'),
-             ("F1-Score", f'{m["f1"]:.3f}'), ("ROC-AUC", auc)]
+    pr_auc = "N/A" if m["pr_auc"] is None else f'{m["pr_auc"]:.3f}'
+    items = [
+        ("Precision", f'{m["precision"]:.3f}'),
+        ("Recall", f'{m["recall"]:.3f}'),
+        ("F1-Score", f'{m["f1"]:.3f}'),
+        ("PR-AUC", pr_auc),
+        ("ROC-AUC", auc),
+    ]
     row = "".join(
         f'<div class="stat-item"><div class="kpi-label">{k}</div><div class="stat-val">{v}</div></div>'
         for k, v in items
@@ -508,7 +556,6 @@ def metrics_html(m):
         f'<div class="cm-cell cm-good">{m["tp"]:,}<span>True positive</span></div></div>'
     )
     return f'<div class="stat-row" style="border-top:none;padding-top:0;">{row}</div>{cm}'
-
 
 def render_section(section, ctx):
     p, thr, city = ctx["p"], ctx["thr"], ctx["city"]
@@ -552,7 +599,7 @@ def render_section(section, ctx):
             focus = view == "Focus on selected city"
             st_folium(
                 build_map(ctx["cities_df"], city, thr, focus_city=focus),
-                height=330,
+                height=390,
                 width="stretch",
                 returned_objects=[],
                 key=f"risk_map_{city}_{focus}",
@@ -618,7 +665,7 @@ def load_all():
 
 bench, prod, data, bench_exp, prod_exp = load_all()
 cities = sorted(CITY_COORDS.keys()) if len(data) == 0 else sorted(data["City"].unique())
-
+st.session_state.setdefault("selected_city", "Johor Bahru" if "Johor Bahru" in cities else cities[0])
 # =====================================================================
 # HEADER & PAGE ROUTER
 # =====================================================================
@@ -717,7 +764,7 @@ if mode == "Future Date Predictor":
         with st.container(border=True):
             st.markdown('<div class="card-title">🎛️ Future Weather Inputs (Day t)</div>', unsafe_allow_html=True)
             default_idx = cities.index("Johor Bahru") if "Johor Bahru" in cities else 0
-            city = st.selectbox("Malaysian City", cities, index=default_idx)
+            city = st.selectbox("Malaysian City", cities, key="selected_city")
             obs_date = st.date_input("Observation Date (t)", value=dt.date.today())
             target_date = obs_date + dt.timedelta(days=1)
             month = obs_date.month
@@ -811,7 +858,7 @@ else:
         with st.container(border=True):
             st.markdown('<div class="card-title">📍 Historical Test Explorer (2025–Mar 2026)</div>', unsafe_allow_html=True)
             default_idx = cities.index("Johor Bahru") if "Johor Bahru" in cities else 0
-            city = st.selectbox("Malaysian City", cities, index=default_idx)
+            city = st.selectbox("Malaysian City", cities, key="selected_city")
             city_df = data[data["City"] == city].sort_values("DATE").reset_index(drop=True)
             day = st.selectbox("Observation Date (t)", city_df["DATE"].dt.date.tolist()[::-1])
             row_df = city_df[city_df["DATE"].dt.date == day]
@@ -870,11 +917,11 @@ else:
 with right_col:
     render_ribbon(ctx["cities_df"], ctx["city"], ctx["thr"])
 
-    hero_l, hero_r = st.columns([0.9, 1.1], gap="medium")
+    hero_l, hero_r = st.columns([1.3, 0.9], gap="medium")
     with hero_l:
-        render_section("Prediction", ctx)
-    with hero_r:
         render_section("Map", ctx)
+    with hero_r:
+        render_section("Prediction", ctx)
 
     shap_c, ante_c = st.columns([1.1, 0.9], gap="medium")
     with shap_c:
